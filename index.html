@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>红包系统</title>
+    <link rel="stylesheet" href="./index.css">
+</head>
+
+<body>
+    <div class="top-bar">
+        <div class="wallet-container">
+            <button class="wallet-btn" id="connectBtn" onclick="connectWallet()">连接钱包</button>
+            <div class="wallet-info" id="walletInfo">
+                <div class="wallet-item">
+                    <span class="wallet-label">账户:</span>
+                    <span class="wallet-address" id="walletAddress"></span>
+                </div>
+                <div class="wallet-item">
+                    <span class="wallet-label">网络:</span>
+                    <span class="wallet-value" id="walletNetwork"></span>
+                </div>
+                <div class="wallet-item">
+                    <span class="wallet-label">余额:</span>
+                    <span class="wallet-balance" id="walletBalance">0 ETH</span>
+                </div>
+                <button class="disconnect-btn" onclick="disconnectWallet()">断开</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="page-wrapper">
+        <div class="container">
+            <div class="header">
+                <div class="header-title" id="pageHeader">抢红包</div>
+            </div>
+
+            <div class="content">
+                <div id="grab-page" class="page active">
+                    <div class="info-box" id="packetInfo" style="display: none;">
+                        <p><strong>祝福语：</strong><span id="blessingText"></span></p>
+                        <p><strong>剩余：</strong><span id="remainCount"></span> 个</p>
+                    </div>
+
+                    <div class="red-packet">
+                        <div class="red-packet-icon" id="redPacketIcon" onclick="grabRedPacket()">
+                            <div class="packet-grab-text">抢</div>
+                            <div class="packet-text">恭喜发财</div>
+                            <div class="packet-border"></div>
+                            <div class="packet-shine"></div>
+                        </div>
+                        <div class="red-packet-status" id="packetStatus">还没有红包，快去发一个吧！</div>
+                        <div class="amount-display" id="amountDisplay">0.0000 ETH</div>
+                    </div>
+
+                    <div class="send-btn-container" id="sendBtnContainer">
+                        <div class="finish-message" id="finishMessage">红包已抢完！</div>
+                        <button class="btn" onclick="goToSendPage()">发红包</button>
+                    </div>
+
+                    <div class="records" id="grabRecords"></div>
+                </div>
+
+                <div id="send-page" class="page">
+                    <div class="success-msg" id="sendSuccess">红包发送成功！</div>
+
+                    <div class="form-group">
+                        <label for="totalAmount">总金额（ETH）</label>
+                        <input type="number" id="totalAmount" placeholder="请输入红包总金额" min="0.0001" step="0.0001">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="packetCount">红包个数</label>
+                        <input type="number" id="packetCount" placeholder="请输入红包个数" min="1" step="1">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="blessing">祝福语</label>
+                        <input type="text" id="blessing" placeholder="恭喜发财，大吉大利！" value="恭喜发财，大吉大利！">
+                    </div>
+
+                    <button class="btn" onclick="sendRedPacket()">发红包</button>
+                    <button class="btn" style="background: linear-gradient(135deg, #95a5a6 0%, #7f8c8d 100%);"
+                        onclick="backToGrabPage()">返回</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading 组件 -->
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="loading-container">
+            <div class="loading-spinner"></div>
+            <div class="loading-text" id="loadingText">交易处理中...</div>
+            <div class="loading-subtext" id="loadingSubtext">请在钱包中确认交易</div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { ethers } from "https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.min.js";
+
+        const provider = new ethers.JsonRpcProvider('https://mainnet.infura.io/v3/3029754d69e642678ef5a40f744fe1c5');
+
+        // 合约信息
+        const contractAddress = '0xE8b7acFC84837b0dC4F185a2D1a88bC19F741bfc';
+        const contractABI = [
+            'function getRemaining() public view returns(uint256)',
+            'function getCount() public view returns(uint256)',
+            'function deposit(uint256 _count)public payable returns(bool)',
+            'function grabRedEnvelop() public'
+        ];
+
+        let redPacketData = {
+            totalAmount: 0,
+            packetCount: 0,
+            remaining: [],
+            blessing: '',
+            grabHistory: []
+        };
+
+        let walletData = {
+            address: null,
+            network: null,
+            balance: '0',
+            connected: false
+        };
+
+        const networkNames = {
+            '0x1': 'Ethereum Mainnet',
+            '0x5': 'Goerli Testnet',
+            '0xaa36a7': 'Sepolia Testnet',
+            '0x38': 'BSC Mainnet',
+            '0x61': 'BSC Testnet',
+            '0x89': 'Polygon Mainnet',
+            '0x13881': 'Mumbai Testnet',
+            '0xa86a': 'Avalanche Mainnet',
+            '0xa869': 'Avalanche Testnet'
+        };
+
+        async function connectWallet() {
+            if (typeof window.ethereum === 'undefined') {
+                alert('请安装 MetaMask 钱包！');
+                return;
+            }
+
+            try {
+                const accounts = await window.ethereum.request({
+                    method: 'eth_requestAccounts'
+                });
+
+                const chainId = await window.ethereum.request({
+                    method: 'eth_chainId'
+                });
+
+                walletData.address = accounts[0];
+                walletData.network = chainId;
+                walletData.connected = true;
+
+                await updateBalance();
+                updateWalletUI();
+
+                window.ethereum.on('accountsChanged', handleAccountsChanged);
+                window.ethereum.on('chainChanged', handleChainChanged);
+
+            } catch (error) {
+                console.error('Error connecting wallet:', error);
+                alert('连接钱包失败：' + error.message);
+            }
+        }
+        window.connectWallet = connectWallet;
+
+        function disconnectWallet() {
+            walletData.address = null;
+            walletData.network = null;
+            walletData.connected = false;
+            updateWalletUI();
+
+            if (window.ethereum) {
+                window.ethereum.removeListener('accountsChanged', handleAccountsChanged);
+                window.ethereum.removeListener('chainChanged', handleChainChanged);
+            }
+        }
+        window.disconnectWallet = disconnectWallet;
+
+        async function handleAccountsChanged(accounts) {
+            if (accounts.length === 0) {
+                disconnectWallet();
+            } else {
+                walletData.address = accounts[0];
+                await updateBalance();
+                updateWalletUI();
+            }
+        }
+
+        async function handleChainChanged(chainId) {
+            walletData.network = chainId;
+            await updateBalance();
+            updateWalletUI();
+        }
+
+        async function updateBalance() {
+            if (!walletData.address) return;
+
+            try {
+                const balance = await window.ethereum.request({
+                    method: 'eth_getBalance',
+                    params: [walletData.address, 'latest']
+                });
+
+                const ethBalance = parseInt(balance, 16) / Math.pow(10, 18);
+                walletData.balance = ethBalance;
+            } catch (error) {
+                console.error('Error getting balance:', error);
+                walletData.balance = '0';
+            }
+        }
+
+        function updateWalletUI() {
+            const connectBtn = document.getElementById('connectBtn');
+            const walletInfo = document.getElementById('walletInfo');
+            const walletAddress = document.getElementById('walletAddress');
+            const walletNetwork = document.getElementById('walletNetwork');
+            const walletBalance = document.getElementById('walletBalance');
+
+            if (walletData.connected && walletData.address) {
+                connectBtn.style.display = 'none';
+                walletInfo.classList.add('show');
+
+                const shortAddress = walletData.address.substring(0, 6) + '...' +
+                    walletData.address.substring(walletData.address.length - 4);
+                walletAddress.textContent = shortAddress;
+
+                const networkName = networkNames[walletData.network] || '未知网络';
+                walletNetwork.textContent = networkName;
+
+                walletBalance.textContent = walletData.balance + ' ETH';
+            } else {
+                connectBtn.style.display = 'block';
+                walletInfo.classList.remove('show');
+            }
+        }
+
+        async function checkWalletConnection() {
+            if (typeof window.ethereum !== 'undefined') {
+                try {
+                    const accounts = await window.ethereum.request({
+                        method: 'eth_accounts'
+                    });
+
+                    if (accounts.length > 0) {
+                        const chainId = await window.ethereum.request({
+                            method: 'eth_chainId'
+                        });
+
+                        walletData.address = accounts[0];
+                        walletData.network = chainId;
+                        walletData.connected = true;
+
+                        await updateBalance();
+                        updateWalletUI();
+
+                        window.ethereum.on('accountsChanged', handleAccountsChanged);
+                        window.ethereum.on('chainChanged', handleChainChanged);
+                    }
+                } catch (error) {
+                    console.error('Error checking wallet connection:', error);
+                }
+            }
+        }
+
+        checkWalletConnection();
+
+        // Loading 辅助函数
+        function showLoading(text = '交易处理中...', subtext = '请在钱包中确认交易') {
+            const overlay = document.getElementById('loadingOverlay');
+            const loadingText = document.getElementById('loadingText');
+            const loadingSubtext = document.getElementById('loadingSubtext');
+            loadingText.textContent = text;
+            loadingSubtext.textContent = subtext;
+            overlay.classList.add('show');
+        }
+
+        function hideLoading() {
+            const overlay = document.getElementById('loadingOverlay');
+            overlay.classList.remove('show');
+        }
+
+        function goToSendPage() {
+            document.getElementById('grab-page').classList.remove('active');
+            document.getElementById('send-page').classList.add('active');
+            document.getElementById('pageHeader').textContent = '发红包';
+        }
+        window.goToSendPage = goToSendPage;
+
+        function backToGrabPage() {
+            document.getElementById('send-page').classList.remove('active');
+            document.getElementById('grab-page').classList.add('active');
+            document.getElementById('pageHeader').textContent = '抢红包';
+            updateGrabStatus();
+        }
+        window.backToGrabPage = backToGrabPage;
+
+        async function sendRedPacket() {
+            const totalAmount = parseFloat(document.getElementById('totalAmount').value);
+            const packetCount = parseInt(document.getElementById('packetCount').value);
+            const blessing = document.getElementById('blessing').value || '恭喜发财，大吉大利！';
+
+            if (!totalAmount || totalAmount <= 0) {
+                alert('请输入有效的红包金额！');
+                return;
+            }
+
+            if (!packetCount || packetCount <= 0) {
+                alert('请输入有效的红包个数！');
+                return;
+            }
+
+            if (totalAmount < packetCount * 0.0001) {
+                alert('红包金额太小，每个红包至少0.0001 ETH！');
+                return;
+            }
+
+            // 检查钱包是否已连接
+            if (!walletData.connected || !walletData.address) {
+                alert('请先连接钱包！');
+                return;
+            }
+
+            try {
+                // 显示 loading
+                showLoading('准备发送红包...', '请在钱包中确认交易');
+
+                // 获取 signer
+                const provider = new ethers.BrowserProvider(window.ethereum);
+                const signer = await provider.getSigner();
+
+                // 创建可写合约实例
+                const contractWithSigner = new ethers.Contract(contractAddress, contractABI, signer);
+
+                // 将金额转换为 Wei（以太坊最小单位）
+                const amountInWei = ethers.parseEther(totalAmount.toString());
+
+                // 调用合约的 deposit 方法
+                const tx = await contractWithSigner.deposit(packetCount, {
+                    value: amountInWei
+                });
+
+                console.log('交易已发送:', tx.hash);
+
+                // 更新 loading 文本
+                showLoading('交易已提交，等待确认...', '交易哈希: ' + tx.hash.slice(0, 10) + '...');
+
+                // 等待交易确认
+                const receipt = await tx.wait();
+                console.log('交易已确认:', receipt);
+
+                redPacketData.totalAmount = totalAmount;
+                redPacketData.packetCount = packetCount;
+                redPacketData.blessing = blessing;
+                redPacketData.remaining = generateRedPackets(totalAmount, packetCount);
+                redPacketData.grabHistory = [];
+
+                // 隐藏 loading
+                hideLoading();
+
+                const successMsg = document.getElementById('sendSuccess');
+                successMsg.classList.add('show');
+                setTimeout(() => {
+                    successMsg.classList.remove('show');
+                    backToGrabPage();
+                }, 2000);
+
+                document.getElementById('totalAmount').value = '';
+                document.getElementById('packetCount').value = '';
+
+                // 更新余额
+                await updateBalance();
+
+            } catch (error) {
+                console.error('发送红包失败:', error);
+                // 隐藏 loading
+                hideLoading();
+                alert('发送红包失败：' + (error.message || '未知错误'));
+            }
+        }
+        window.sendRedPacket = sendRedPacket;
+
+        function generateRedPackets(total, count) {
+            let packets = [];
+            let remaining = total;
+            const minAmount = 0.0001; // 最小金额 0.0001 ETH
+            const precision = 10000; // 精度到小数点后4位
+
+            for (let i = 0; i < count - 1; i++) {
+                const max = remaining - (count - i - 1) * minAmount;
+                const amount = Math.random() * (max - minAmount) + minAmount;
+                const roundedAmount = Math.floor(amount * precision) / precision;
+                packets.push(roundedAmount);
+                remaining -= roundedAmount;
+            }
+
+            packets.push(Math.round(remaining * precision) / precision);
+
+            return packets.sort(() => Math.random() - 0.5);
+        }
+
+        async function grabRedPacket() {
+            
+            // 检查钱包是否已连接
+            if (!walletData.connected || !walletData.address) {
+                alert('请先连接钱包！');
+                return;
+            }
+
+            try {
+                // 显示 loading
+                showLoading('正在抢红包...', '请稍候...');
+
+                // 获取 signer
+                const provider = new ethers.BrowserProvider(window.ethereum);
+                const signer = await provider.getSigner();
+
+                // 创建可写合约实例
+                const contractWithSigner = new ethers.Contract(contractAddress, contractABI, signer);
+
+                const remaining=await contractWithSigner.getRemaining()
+                const count=await contractWithSigner.getCount()
+                if (remaining === 0n) {
+                    hideLoading();
+                    const icon = document.getElementById('redPacketIcon');
+                    icon.classList.add('shake');
+                    setTimeout(() => icon.classList.remove('shake'), 500);
+                    return;
+                }
+
+                // 更新 loading 文本
+                showLoading('正在抢红包...', '请在钱包中确认交易');
+
+                // 调用合约的 grabRedEnvelop 方法
+                const tx = await contractWithSigner.grabRedEnvelop();
+
+                console.log('抢红包交易已发送:', tx.hash);
+
+                // 更新 loading 文本
+                showLoading('交易已提交，等待确认...', '交易哈希: ' + tx.hash.slice(0, 10) + '...');
+
+                // 等待交易确认
+                const receipt = await tx.wait();
+                console.log('抢红包交易已确认:', receipt);
+
+                // 从本地数据中获取红包金额（用于前端显示）
+                const amount = redPacketData.remaining.pop();
+                const now = new Date();
+
+                redPacketData.grabHistory.push({
+                    amount: amount,
+                    time: now
+                });
+
+                // 隐藏 loading
+                hideLoading();
+
+                document.getElementById('amountDisplay').textContent =amount+ ' ETH';
+                document.getElementById('amountDisplay').classList.add('show');
+
+                setTimeout(() => {
+                    document.getElementById('amountDisplay').classList.remove('show');
+                }, 3000);
+
+                updateGrabStatus();
+                updateGrabRecords();
+
+                // 更新余额
+                await updateBalance();
+
+            } catch (error) {
+                console.error('抢红包失败:', error);
+                // 隐藏 loading
+                hideLoading();
+                alert('抢红包失败：' + (error.message || '未知错误'));
+            }
+        }
+        window.grabRedPacket = grabRedPacket;
+
+        async function updateGrabStatus() {
+            const statusEl = document.getElementById('packetStatus');
+            const infoBox = document.getElementById('packetInfo');
+            const iconEl = document.getElementById('redPacketIcon');
+            const sendBtnContainer = document.getElementById('sendBtnContainer');
+            const finishMessage = document.getElementById('finishMessage');
+
+            try {
+                // 获取 signer
+                const provider = new ethers.BrowserProvider(window.ethereum);
+                const signer = await provider.getSigner();
+
+                // 创建可写合约实例
+                const contractWithSigner = new ethers.Contract(contractAddress, contractABI, signer);
+                const count=await contractWithSigner.getCount()
+                const remaining = await contractWithSigner.getRemaining()
+                if (count === 0n) {
+                    statusEl.textContent = '';
+                    infoBox.style.display = 'none';
+                    iconEl.classList.add('disabled');
+                    sendBtnContainer.classList.add('show');
+                    finishMessage.textContent = '还没有红包，快去发一个吧！';
+                } else if (remaining === 0n) {
+                    statusEl.textContent = '';
+                    infoBox.style.display = 'none';
+                    iconEl.classList.add('disabled');
+                    sendBtnContainer.classList.add('show');
+                    finishMessage.textContent = '红包已抢完！';
+                } else {
+                    statusEl.textContent = '点击红包，看看手气！';
+                    infoBox.style.display = 'block';
+                    iconEl.classList.remove('disabled');
+                    sendBtnContainer.classList.remove('show');
+                    document.getElementById('blessingText').textContent = redPacketData.blessing;
+                    document.getElementById('remainCount').textContent = remaining;
+                }
+
+            } catch (error) {
+                console.error('error',error)
+            }
+
+
+
+        }
+
+        function updateGrabRecords() {
+            const recordsEl = document.getElementById('grabRecords');
+
+            if (redPacketData.grabHistory.length === 0) {
+                recordsEl.innerHTML = '';
+                return;
+            }
+
+            const recordsHTML = redPacketData.grabHistory.map((record, index) => {
+                const time = record.time.toLocaleTimeString('zh-CN');
+                return '<div class="record-item"><div><div>第 ' + (index + 1) + ' 个红包</div><div class="record-time">' + time + '</div></div><div class="record-amount">' + record.amount + ' ETH</div></div>';
+            }).reverse().join('');
+
+            recordsEl.innerHTML = '<h3 style="margin-bottom: 15px;">抢红包记录</h3>' + recordsHTML;
+        }
+
+        updateGrabStatus();
+    </script>
+</body>
+
+</html>
