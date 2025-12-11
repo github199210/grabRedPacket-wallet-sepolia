@@ -81,6 +81,7 @@ body::before {
     display: flex;
     align-items: center;
     gap: 15px;
+    position: relative;
 }
 
 .wallet-btn {
@@ -115,6 +116,7 @@ body::before {
     box-shadow: 0 2px 15px rgba(120, 119, 198, 0.3);
     border: 1px solid rgba(120, 119, 198, 0.3);
     backdrop-filter: blur(10px);
+    position: relative;
 }
 
 .wallet-info.show {
@@ -129,6 +131,28 @@ body::before {
     border-radius: 15px;
     background: rgba(120, 119, 198, 0.2);
     border: 1px solid rgba(120, 119, 198, 0.3);
+    position: relative;
+}
+
+.wallet-item.clickable {
+    cursor: pointer;
+    transition: all 0.3s;
+}
+
+.wallet-item.clickable:hover {
+    background: rgba(120, 119, 198, 0.35);
+    border-color: rgba(120, 119, 198, 0.5);
+    transform: translateY(-1px);
+}
+
+.wallet-dropdown-icon {
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.7);
+    margin-left: 3px;
+}
+
+.network-selector {
+    position: relative;
 }
 
 .wallet-label {
@@ -669,4 +693,63 @@ input:focus {
 .loading-subtext {
     color: rgba(255, 255, 255, 0.7);
     font-size: 14px;
+}
+
+/* 网络切换菜单样式 */
+.network-menu {
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 0;
+    background: linear-gradient(135deg, rgba(15, 12, 41, 0.98), rgba(48, 43, 99, 0.98));
+    border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(120, 119, 198, 0.4);
+    border: 1px solid rgba(120, 119, 198, 0.4);
+    backdrop-filter: blur(10px);
+    display: none;
+    z-index: 10000;
+    min-width: 200px;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.network-menu.show {
+    display: block;
+    animation: slideDown 0.3s ease;
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.network-menu-item {
+    padding: 12px 18px;
+    cursor: pointer;
+    transition: all 0.3s;
+    border-bottom: 1px solid rgba(120, 119, 198, 0.2);
+}
+
+.network-menu-item:last-child {
+    border-bottom: none;
+}
+
+.network-menu-item:hover {
+    background: rgba(120, 119, 198, 0.3);
+}
+
+.network-name {
+    color: white;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.network-menu-item.active {
+    background: rgba(120, 119, 198, 0.4);
+    border-left: 3px solid #7877c6;
 }
